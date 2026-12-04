@@ -1,0 +1,520 @@
+// 場控畫面
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTime = (iso) =>
+  iso ? new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' }) : '--:--';
+const fmtMin = (s) => (s == null ? '-' : `${Math.round(s / 60)} 分`);
+const toLocalInput = (d) => {
+  const t = new Date(d);
+  t.setMinutes(t.getMinutes() - t.getTimezoneOffset());
+  return t.toISOString().slice(0, 16);
+};
+const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
+const STATUS = { planned: '待出發', en_route: '行駛中', done: '已回店', cancelled: '已取消' };
+
+let state = null;
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.add('hidden'), 3000);
+}
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401 && !url.startsWith('/api/login')) {
+    showLogin();
+    throw new Error('請先登入');
+  }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    toast(json.error || '發生錯誤');
+    throw new Error(json.error);
+  }
+  return json;
+}
+const formData = (form) => Object.fromEntries(new FormData(form).entries());
+
+// ---------- 登入 ----------
+function showLogin() { $('#login').classList.remove('hidden'); }
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('POST', '/api/login', formData(e.target));
+    $('#login').classList.add('hidden');
+    start();
+  } catch (err) {
+    $('#login-error').textContent = err.message;
+  }
+});
+
+// ---------- 分頁 ----------
+document.querySelectorAll('.tabs button').forEach((b) =>
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
+  }),
+);
+
+// ---------- 載入與即時更新 ----------
+async function refresh() {
+  state = await api('GET', '/api/state');
+  render();
+}
+
+let ws;
+function connectWs() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { $('#conn').textContent = '● 即時連線中'; };
+  ws.onclose = () => {
+    $('#conn').textContent = '○ 重新連線中…';
+    setTimeout(connectWs, 3000);
+  };
+  let pending;
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'position') {
+      const d = state?.devices.find((x) => x.id === msg.device_id);
+      if (d) Object.assign(d, { last_lat: msg.lat, last_lng: msg.lng, last_speed: msg.speed, last_heading: msg.heading, last_at: msg.at, vehicle_id: msg.vehicle_id });
+      updateMapVehicles();
+    } else if (msg.type === 'changed') {
+      clearTimeout(pending);
+      pending = setTimeout(refresh, 200);
+    }
+  };
+}
+
+// ---------- 畫面 ----------
+function render() {
+  renderWeather();
+  renderStopsSelect();
+  renderWaiting();
+  renderAssignBar();
+  renderTrips();
+  renderVehicles();
+  renderDevices();
+  renderStops();
+  renderShop();
+  renderMap();
+}
+
+function renderWeather() {
+  const w = state.weather;
+  const o = w.owm;
+  const cls = w.effectiveFactor >= 1.5 ? 'danger' : w.effectiveFactor > 1 ? 'warn' : 'ok';
+  const parts = [`<span class="badge ${cls}">時間係數 ×${w.effectiveFactor}${w.mode.manual ? '（手動）' : ''}</span>`];
+  parts.push(`<span>${esc(w.level)}</span>`);
+  if (o) parts.push(`<span>${esc(o.description)} ${o.temp ?? '-'}°C 風 ${o.wind ?? '-'} m/s 雪 ${o.snow1h ?? 0} mm/h</span>`);
+  for (const x of w.jma?.warnings ?? []) parts.push(`<span class="badge danger">${esc(x.name)}</span>`);
+  if (!o && !w.jma) parts.push('<span>（尚未取得天氣資料）</span>');
+  $('#weather').innerHTML = parts.join(' ');
+  $('#weather').title = (w.reasons ?? []).join('\n') || '無天氣影響';
+  $('#storm-manual').checked = w.mode.manual;
+  $('#storm-factor').value = w.mode.factor;
+}
+async function saveStormMode() {
+  await api('PUT', '/api/settings/weather_mode', {
+    manual: $('#storm-manual').checked,
+    factor: Number($('#storm-factor').value),
+  });
+  toast('已更新天氣係數，未出發的趟次已重新計算');
+}
+$('#storm-manual').addEventListener('change', saveStormMode);
+$('#storm-factor').addEventListener('change', saveStormMode);
+
+const stopName = (id) => state.stops.find((s) => s.id === id)?.name ?? '（未指定）';
+const vehicleName = (id) => state.vehicles.find((v) => v.id === id)?.name ?? '（未指定車輛）';
+
+function renderStopsSelect() {
+  const sel = $('#booking-form [name=stop_id]');
+  const cur = sel.value;
+  sel.innerHTML = state.stops.length
+    ? state.stops.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')
+    : '<option value="">請先到「停靠點」新增</option>';
+  if (cur) sel.value = cur;
+}
+
+function renderWaiting() {
+  const list = state.bookings.filter((b) => b.status === 'waiting');
+  $('#waiting').innerHTML = list.length
+    ? list
+        .map(
+          (b) => `<div class="row">
+        <input type="checkbox" class="pick" value="${b.id}">
+        <div class="grow">
+          <div>${esc(b.customer_name)} <span class="badge">${b.party_size} 人</span> <span class="badge">雪具 ${b.ski_count}</span>
+          <span class="badge blue">${b.direction === 'from_shop' ? '送回' : '接來'}</span></div>
+          <div class="sub">${esc(stopName(b.stop_id))}・希望 ${fmtTime(b.requested_time)}${b.phone ? `・${esc(b.phone)}` : ''}${b.notes ? `・${esc(b.notes)}` : ''}</div>
+        </div>
+        <button class="small danger" data-cancel-booking="${b.id}">取消</button>
+      </div>`,
+        )
+        .join('')
+    : '<p class="hint">目前沒有等待中的客人。</p>';
+}
+
+function renderAssignBar() {
+  const open = state.trips.filter((t) => t.status === 'planned');
+  $('#assign-target').innerHTML =
+    '<option value="new">建立新趟次</option>' +
+    open.map((t) => `<option value="${t.id}">加入 #${t.id} ${esc(t.vehicle_name ?? '')} ${fmtTime(t.planned_departure)}</option>`).join('');
+  const vSel = $('#assign-vehicle');
+  const cur = vSel.value;
+  vSel.innerHTML = state.vehicles.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('');
+  if (cur) vSel.value = cur;
+  if (!$('#assign-time').value) $('#assign-time').value = toLocalInput(Date.now() + 10 * 60000);
+  const isNew = $('#assign-target').value === 'new';
+  vSel.classList.toggle('hidden', !isNew);
+  $('#assign-time').classList.toggle('hidden', !isNew);
+}
+$('#assign-target').addEventListener('change', renderAssignBar);
+
+$('#assign-btn').addEventListener('click', async () => {
+  const ids = [...document.querySelectorAll('.pick:checked')].map((c) => Number(c.value));
+  if (!ids.length) return toast('請先勾選客人');
+  const target = $('#assign-target').value;
+  if (target === 'new') {
+    if (!$('#assign-vehicle').value) return toast('請先到「車輛」頁新增接駁車');
+    await api('POST', '/api/trips', {
+      vehicle_id: Number($('#assign-vehicle').value),
+      planned_departure: fromLocalInput($('#assign-time').value),
+      booking_ids: ids,
+    });
+  } else {
+    await api('POST', `/api/trips/${target}/assign`, { booking_ids: ids });
+  }
+  toast('已配對，路程時間已計算');
+});
+
+function capacityBadges(t) {
+  const seatCls = t.seats != null && t.passengers > t.seats ? 'danger' : 'ok';
+  const skiCls = t.ski_capacity != null && t.skis > t.ski_capacity ? 'danger' : 'ok';
+  return `<span class="badge ${seatCls}">乘客 ${t.passengers}/${t.seats ?? '-'}</span>
+          <span class="badge ${skiCls}">雪具 ${t.skis}/${t.ski_capacity ?? '-'}</span>`;
+}
+
+function renderTrips() {
+  const trips = state.trips;
+  if (!trips.length) {
+    $('#trips').innerHTML = '<p class="hint">目前沒有趟次。勾選客人後按「配對」建立。</p>';
+    return;
+  }
+  $('#trips').innerHTML = trips
+    .map((t) => {
+      const device = state.devices.find((d) => d.vehicle_id === t.vehicle_id);
+      const seen = device?.last_at ? Math.round((Date.now() - new Date(device.last_at)) / 1000) : null;
+      const gps = device
+        ? seen != null && seen < 120
+          ? `<span class="badge ok">定位 ${seen} 秒前</span>`
+          : `<span class="badge warn">定位${seen == null ? '尚未回傳' : `已 ${Math.round(seen / 60)} 分鐘未更新`}</span>`
+        : '<span class="badge warn">此車未綁定定位裝置</span>';
+      const stops = t.stops
+        .map((s, i) => {
+          const bs = t.bookings.filter((b) => b.stop_id === s.stop_id);
+          return `<div class="stop-line ${s.arrived_at ? 'done' : ''}">
+            <span class="eta">${s.arrived_at ? fmtTime(s.arrived_at) : fmtTime(s.eta)}</span>
+            <span class="grow">${i + 1}. ${esc(s.name)}
+              <span class="sub">${bs.map((b) => `${esc(b.customer_name)}(${b.party_size})`).join('、')}</span>
+            </span>
+            ${t.status === 'planned' ? `<button class="small" data-move="${t.id}:${i}:-1">↑</button><button class="small" data-move="${t.id}:${i}:1">↓</button>` : ''}
+            ${t.status === 'en_route' && !s.arrived_at ? `<button class="small" data-arrive="${t.id}:${s.stop_id}">已到</button>` : ''}
+          </div>`;
+        })
+        .join('');
+      const passengers = t.bookings
+        .map(
+          (b) => `<span class="badge">${esc(b.customer_name)} ${b.party_size}人
+            ${t.status === 'planned' ? `<a href="#" data-unassign="${t.id}:${b.id}" title="移出這趟">✕</a>` : ''}</span>`,
+        )
+        .join(' ');
+      return `<div class="card">
+        <div class="trip-head">
+          <h2>#${t.id} ${esc(t.vehicle_name ?? '未指定車輛')}</h2>
+          <span><span class="badge blue">${STATUS[t.status]}</span> ${gps}</span>
+        </div>
+        <div class="trip-stats">
+          <span>出發 <b>${fmtTime(t.departed_at ?? t.planned_departure)}</b></span>
+          <span>預估回店 <b>${fmtTime(t.returned_at ?? t.est_return_at)}</b></span>
+          <span>整趟 ${fmtMin(t.est_duration_s)}（路況正常 ${fmtMin(t.base_duration_s)} × ${t.weather_factor ?? 1}）</span>
+          <span>${t.distance_m ? (t.distance_m / 1000).toFixed(1) + ' km' : ''}</span>
+          ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（未使用 Google）</span>' : ''}
+        </div>
+        <div>${capacityBadges(t)}</div>
+        <div style="margin-top:6px">
+          <div class="stop-line"><span class="eta">${fmtTime(t.departed_at ?? t.planned_departure)}</span><span>🏠 ${esc(state.shop.name)} 出發</span></div>
+          ${stops}
+          <div class="stop-line"><span class="eta">${fmtTime(t.returned_at ?? t.est_return_at)}</span><span>🏠 回到 ${esc(state.shop.name)}</span></div>
+        </div>
+        <div class="sub">${passengers}</div>
+        <div class="actions">
+          ${t.status === 'planned' ? `<button class="primary small" data-trip-action="${t.id}:depart">出發</button>` : ''}
+          ${t.status === 'en_route' ? `<button class="primary small" data-trip-action="${t.id}:finish">已回店</button>` : ''}
+          ${['planned', 'en_route'].includes(t.status) ? `<button class="small" data-trip-action="${t.id}:recalc">重新計算</button>` : ''}
+          ${t.status === 'planned' ? `<button class="small" data-edit-trip="${t.id}">改車／改時間</button>` : ''}
+          ${['planned', 'en_route'].includes(t.status) ? `<button class="small danger" data-trip-action="${t.id}:cancel">取消趟次</button>` : ''}
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-trip-action],[data-move],[data-arrive],[data-unassign],[data-cancel-booking],[data-edit-trip],[data-edit-vehicle],[data-del-vehicle],[data-edit-stop],[data-del-stop],[data-del-device],[data-reset-token],[data-copy]');
+  if (!el) return;
+  e.preventDefault();
+  const d = el.dataset;
+  if (d.tripAction) {
+    const [id, action] = d.tripAction.split(':');
+    if (action === 'cancel' && !confirm(`確定取消趟次 #${id}？客人會回到等待清單。`)) return;
+    await api('POST', `/api/trips/${id}/${action}`);
+  } else if (d.move) {
+    const [id, idx, dir] = d.move.split(':').map(Number);
+    const t = state.trips.find((x) => x.id === id);
+    const order = t.stops.map((s) => s.stop_id);
+    const j = idx + dir;
+    if (j < 0 || j >= order.length) return;
+    [order[idx], order[j]] = [order[j], order[idx]];
+    await api('PUT', `/api/trips/${id}/order`, { stop_ids: order });
+  } else if (d.arrive) {
+    const [id, stopId] = d.arrive.split(':').map(Number);
+    await api('POST', `/api/trips/${id}/arrive`, { stop_id: stopId });
+  } else if (d.unassign) {
+    const [id, bookingId] = d.unassign.split(':').map(Number);
+    await api('POST', `/api/trips/${id}/unassign`, { booking_id: bookingId });
+  } else if (d.cancelBooking) {
+    if (!confirm('確定取消這位客人的接駁？')) return;
+    await api('POST', `/api/bookings/${d.cancelBooking}/cancel`);
+  } else if (d.editTrip) {
+    const t = state.trips.find((x) => x.id === Number(d.editTrip));
+    const names = state.vehicles.map((v, i) => `${i + 1}. ${v.name}`).join('\n');
+    const pick = prompt(`選擇車輛（輸入編號）：\n${names}`, String(state.vehicles.findIndex((v) => v.id === t.vehicle_id) + 1));
+    if (pick === null) return;
+    const v = state.vehicles[Number(pick) - 1];
+    const time = prompt('預定出發時間（HH:MM）', fmtTime(t.planned_departure));
+    if (time === null) return;
+    const [hh, mm] = time.split(':').map(Number);
+    const dep = new Date(t.planned_departure ?? Date.now());
+    const jst = new Date(dep.toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }));
+    const offset = dep - jst;
+    jst.setHours(hh, mm, 0, 0);
+    await api('PUT', `/api/trips/${t.id}`, {
+      vehicle_id: v?.id ?? t.vehicle_id,
+      planned_departure: new Date(jst.getTime() + offset).toISOString(),
+      notes: t.notes,
+    });
+  } else if (d.editVehicle) {
+    fillForm($('#vehicle-form'), state.vehicles.find((v) => v.id === Number(d.editVehicle)));
+  } else if (d.delVehicle) {
+    if (!confirm('確定刪除這台車？')) return;
+    await api('DELETE', `/api/vehicles/${d.delVehicle}`);
+  } else if (d.editStop) {
+    fillForm($('#stop-form'), state.stops.find((s) => s.id === Number(d.editStop)));
+  } else if (d.delStop) {
+    if (!confirm('確定刪除這個停靠點？')) return;
+    await api('DELETE', `/api/stops/${d.delStop}`);
+  } else if (d.delDevice) {
+    if (!confirm('確定刪除這個裝置？司機連結會失效。')) return;
+    await api('DELETE', `/api/devices/${d.delDevice}`);
+  } else if (d.resetToken) {
+    if (!confirm('重新產生後，舊的司機連結會失效。確定？')) return;
+    await api('POST', `/api/devices/${d.resetToken}/token`);
+  } else if (d.copy) {
+    await navigator.clipboard.writeText(d.copy);
+    toast('已複製');
+  }
+});
+
+function fillForm(form, obj) {
+  for (const el of form.elements) if (el.name && obj && el.name in obj) el.value = obj[el.name] ?? '';
+  form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ---------- 表單 ----------
+$('#booking-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = formData(e.target);
+  b.requested_time = fromLocalInput(b.requested_time);
+  await api('POST', '/api/bookings', b);
+  e.target.reset();
+  toast('已加入等待清單');
+});
+
+$('#vehicle-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = formData(e.target);
+  await api(b.id ? 'PUT' : 'POST', b.id ? `/api/vehicles/${b.id}` : '/api/vehicles', b);
+  e.target.reset();
+  e.target.elements.id.value = '';
+  toast('車輛已儲存');
+});
+
+$('#stop-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = formData(e.target);
+  await api(b.id ? 'PUT' : 'POST', b.id ? `/api/stops/${b.id}` : '/api/stops', b);
+  e.target.reset();
+  e.target.elements.id.value = '';
+  toast('停靠點已儲存');
+});
+
+$('#shop-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('PUT', '/api/settings/shop', formData(e.target));
+  toast('店舖已更新');
+});
+
+$('#add-device').addEventListener('click', async () => {
+  const name = prompt('裝置名稱', '公務 iPhone');
+  if (name === null) return;
+  await api('POST', '/api/devices', { name, vehicle_id: state.vehicles[0]?.id ?? null });
+});
+
+document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-bind-device]')) {
+    const id = e.target.dataset.bindDevice;
+    const d = state.devices.find((x) => x.id === Number(id));
+    await api('PUT', `/api/devices/${id}`, { name: d.name, vehicle_id: e.target.value || null });
+    toast('已換綁車輛');
+  }
+});
+
+function renderVehicles() {
+  $('#vehicles').innerHTML = state.vehicles
+    .map(
+      (v) => `<div class="row"><div class="grow">${esc(v.name)} ${v.plate ? `<span class="sub">${esc(v.plate)}</span>` : ''}
+        <div class="sub">座位 ${v.seats}・雪具 ${v.ski_capacity}${v.driver_name ? `・司機 ${esc(v.driver_name)}` : ''}</div></div>
+        <button class="small" data-edit-vehicle="${v.id}">編輯</button>
+        <button class="small danger" data-del-vehicle="${v.id}">刪除</button></div>`,
+    )
+    .join('') || '<p class="hint">還沒有車輛，用下面的表單新增。</p>';
+}
+
+function renderDevices() {
+  const opts = (sel) =>
+    '<option value="">（未綁定）</option>' +
+    state.vehicles.map((v) => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
+  $('#devices').innerHTML = state.devices
+    .map((d) => {
+      const link = `${location.origin}/driver?token=${d.token}`;
+      const ot = `${location.origin}/api/owntracks?token=${d.token}`;
+      return `<div class="row"><div class="grow">
+          <div>${esc(d.name)} 綁定：<select data-bind-device="${d.id}">${opts(d.vehicle_id)}</select></div>
+          <div class="sub">最後定位：${d.last_at ? new Date(d.last_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) : '尚無'}</div>
+          <div class="sub">司機連結：<span class="code">${esc(link)}</span> <a href="#" data-copy="${esc(link)}">複製</a></div>
+          <div class="sub">OwnTracks 網址：<span class="code">${esc(ot)}</span> <a href="#" data-copy="${esc(ot)}">複製</a></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <button class="small" data-reset-token="${d.id}">重設連結</button>
+          <button class="small danger" data-del-device="${d.id}">刪除</button>
+        </div></div>`;
+    })
+    .join('') || '<p class="hint">還沒有裝置。新增後，把司機連結在公務 iPhone 的 Safari 打開，並「加入主畫面」。</p>';
+}
+
+function renderStops() {
+  $('#stops').innerHTML = state.stops
+    .map(
+      (s) => `<div class="row"><div class="grow">${esc(s.name)}<div class="sub">${esc(s.address ?? '')} (${s.lat?.toFixed(5)}, ${s.lng?.toFixed(5)})${s.notes ? `・${esc(s.notes)}` : ''}</div></div>
+        <button class="small" data-edit-stop="${s.id}">編輯</button>
+        <button class="small danger" data-del-stop="${s.id}">刪除</button></div>`,
+    )
+    .join('') || '<p class="hint">還沒有停靠點。</p>';
+}
+
+function renderShop() {
+  const f = $('#shop-form');
+  if (document.activeElement?.form !== f) fillFormQuiet(f, state.shop);
+  const g = state.google;
+  $('#google-status').textContent = g.serverKey
+    ? `Google 路線計算：已啟用（今天已呼叫 ${g.usage.routes} 次，每日上限 ${g.usage.dailyRouteLimit} 次）`
+    : 'Google 路線計算：尚未設定金鑰，目前用直線距離粗估時間。';
+}
+function fillFormQuiet(form, obj) {
+  for (const el of form.elements) if (el.name && obj && el.name in obj) el.value = obj[el.name] ?? '';
+}
+
+// ---------- 地圖 ----------
+let map;
+let mapReady = false;
+const markers = { shop: null, stops: [], vehicles: new Map(), lines: [] };
+
+function loadGoogleMaps(key) {
+  return new Promise((resolve, reject) => {
+    window.__initMap = resolve;
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=geometry&language=ja&region=JP&callback=__initMap`;
+    s.async = true;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+async function renderMap() {
+  if (!state.mapsBrowserKey) {
+    $('#map').textContent = '尚未設定 GOOGLE_MAPS_BROWSER_KEY，地圖不顯示（其他功能可正常使用）。';
+    return;
+  }
+  if (!mapReady) {
+    if (renderMap.loading) return;
+    renderMap.loading = true;
+    await loadGoogleMaps(state.mapsBrowserKey);
+    map = new google.maps.Map($('#map'), { center: state.shop, zoom: 13, mapTypeControl: false, streetViewControl: false });
+    mapReady = true;
+  }
+  if (!markers.shop) markers.shop = new google.maps.Marker({ map, position: state.shop, label: '店', title: state.shop.name });
+  markers.shop.setPosition(state.shop);
+
+  markers.stops.forEach((m) => m.setMap(null));
+  markers.stops = state.stops
+    .filter((s) => s.lat != null)
+    .map((s) => new google.maps.Marker({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#1f6feb', fillOpacity: 1, strokeWeight: 1, strokeColor: '#fff' } }));
+
+  markers.lines.forEach((l) => l.setMap(null));
+  markers.lines = state.trips
+    .filter((t) => t.polyline && ['planned', 'en_route'].includes(t.status))
+    .map((t) => new google.maps.Polyline({
+      map,
+      path: google.maps.geometry.encoding.decodePath(t.polyline),
+      strokeColor: t.status === 'en_route' ? '#1a7f37' : '#1f6feb',
+      strokeOpacity: 0.7,
+      strokeWeight: 4,
+    }));
+  updateMapVehicles();
+}
+
+function updateMapVehicles() {
+  if (!mapReady) return;
+  for (const d of state.devices) {
+    if (d.last_lat == null) continue;
+    const pos = { lat: d.last_lat, lng: d.last_lng };
+    let m = markers.vehicles.get(d.id);
+    const title = `${vehicleName(d.vehicle_id)}（${d.name}）`;
+    if (!m) {
+      m = new google.maps.Marker({ map, position: pos, title, label: { text: '🚐', fontSize: '20px' }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 0 } });
+      markers.vehicles.set(d.id, m);
+    }
+    m.setPosition(pos);
+    m.setTitle(title);
+  }
+}
+
+// ---------- 啟動 ----------
+async function start() {
+  await refresh();
+  connectWs();
+  // 每 30 秒更新「定位幾秒前」的顯示
+  setInterval(() => state && renderTrips(), 30000);
+}
+
+(async () => {
+  const s = await (await fetch('/api/session')).json();
+  if (!s.loggedIn) showLogin();
+  else start();
+})();

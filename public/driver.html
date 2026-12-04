@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="接駁司機">
+  <meta name="theme-color" content="#0d1b2a">
+  <link rel="manifest" href="/driver-manifest.json">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <title>接駁車司機</title>
+  <style>
+    :root { font-family: -apple-system, "Hiragino Sans", "PingFang TC", sans-serif; color: #fff; background: #0d1b2a; }
+    body { margin: 0; padding: env(safe-area-inset-top) 16px 24px; }
+    h1 { font-size: 20px; margin: 16px 0 4px; }
+    .sub { color: #9fb0c3; font-size: 14px; }
+    .box { background: #1b2b3f; border-radius: 12px; padding: 14px; margin: 12px 0; }
+    .big { font-size: 28px; font-weight: 700; }
+    button { width: 100%; font-size: 20px; padding: 16px; border-radius: 12px; border: none; margin-top: 10px; font-weight: 600; }
+    .go { background: #1f6feb; color: #fff; }
+    .ok { background: #1a7f37; color: #fff; }
+    .gray { background: #33465e; color: #fff; }
+    .stop { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #2c3e55; font-size: 17px; }
+    .stop.done { color: #6f8399; text-decoration: line-through; }
+    .status { font-size: 14px; padding: 8px 12px; border-radius: 8px; background: #33465e; }
+    .status.on { background: #1a7f37; }
+    .status.off { background: #cf222e; }
+    .warn { color: #ffcc66; }
+  </style>
+</head>
+<body>
+  <h1 id="title">接駁車司機</h1>
+  <div class="sub" id="vehicle"></div>
+
+  <div class="box">
+    <div id="gps" class="status off">定位未開始</div>
+    <button id="start-gps" class="go">開始回傳定位</button>
+    <p class="sub">請把手機固定在車架上並接上充電，保持這個畫面開著。螢幕鎖定或切到其他 App 時，定位會暫停。</p>
+  </div>
+
+  <div id="trip"></div>
+  <p class="sub" id="weather"></p>
+
+  <script src="/driver.js" type="module"></script>
+</body>
+</html>

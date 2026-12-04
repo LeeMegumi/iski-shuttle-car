@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>接駁車場控</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login" class="overlay hidden">
+    <form id="login-form" class="card login-card">
+      <h1>接駁車場控</h1>
+      <label>密碼 <input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary">登入</button>
+      <p class="error" id="login-error"></p>
+    </form>
+  </div>
+
+  <header class="topbar">
+    <h1>接駁車場控</h1>
+    <div id="weather" class="weather"></div>
+    <label class="storm-toggle" title="手動拉長所有預估時間">
+      <input type="checkbox" id="storm-manual"> 風雪模式 ×
+      <input type="number" id="storm-factor" min="1" max="3" step="0.05" value="1.5">
+    </label>
+    <span id="conn" class="conn">連線中…</span>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <nav class="tabs">
+        <button data-tab="dispatch" class="active">調度</button>
+        <button data-tab="manage">車輛・停靠點・設定</button>
+      </nav>
+
+      <div id="tab-dispatch" class="tab">
+        <details class="card" open>
+          <summary><h2>新增客人</h2></summary>
+          <form id="booking-form" class="grid-form">
+            <label>姓名 <input name="customer_name" required></label>
+            <label>電話 <input name="phone" type="tel"></label>
+            <label>人數 <input name="party_size" type="number" min="1" value="1"></label>
+            <label>雪具 <input name="ski_count" type="number" min="0" value="0"></label>
+            <label>停靠點 <select name="stop_id" required></select></label>
+            <label>方向
+              <select name="direction">
+                <option value="to_shop">接來店舖</option>
+                <option value="from_shop">從店舖送回</option>
+              </select>
+            </label>
+            <label>希望時間 <input name="requested_time" type="datetime-local"></label>
+            <label class="wide">備註 <input name="notes"></label>
+            <button type="submit" class="primary wide">加入等待清單</button>
+          </form>
+        </details>
+
+        <div class="card">
+          <h2>等待配對的客人</h2>
+          <div id="waiting"></div>
+          <div class="assign-bar">
+            <select id="assign-target"></select>
+            <select id="assign-vehicle"></select>
+            <input type="datetime-local" id="assign-time">
+            <button id="assign-btn" class="primary">配對勾選的客人</button>
+          </div>
+        </div>
+
+        <div id="trips"></div>
+      </div>
+
+      <div id="tab-manage" class="tab hidden">
+        <div class="card">
+          <h2>接駁車</h2>
+          <div id="vehicles"></div>
+          <form id="vehicle-form" class="grid-form">
+            <input type="hidden" name="id">
+            <label>車名 <input name="name" required placeholder="例：機動 1 號"></label>
+            <label>車牌 <input name="plate"></label>
+            <label>座位 <input name="seats" type="number" min="1" value="8"></label>
+            <label>雪具容量 <input name="ski_capacity" type="number" min="0" value="8"></label>
+            <label>司機 <input name="driver_name"></label>
+            <label>備註 <input name="notes"></label>
+            <button type="submit" class="primary wide">儲存車輛</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>定位裝置（公務 iPhone）</h2>
+          <p class="hint">換車時，只要把裝置改綁到新的車即可，司機手機不用重新設定。</p>
+          <div id="devices"></div>
+          <button id="add-device">新增裝置</button>
+        </div>
+
+        <div class="card">
+          <h2>停靠點</h2>
+          <div id="stops"></div>
+          <form id="stop-form" class="grid-form">
+            <input type="hidden" name="id">
+            <label>名稱 <input name="name" required placeholder="例：〇〇ホテル"></label>
+            <label class="wide">地址 <input name="address" placeholder="有設定 Google 金鑰時會自動查座標"></label>
+            <label>緯度 <input name="lat" type="number" step="any"></label>
+            <label>經度 <input name="lng" type="number" step="any"></label>
+            <label class="wide">備註 <input name="notes" placeholder="例：在正門迴轉道等候"></label>
+            <button type="submit" class="primary wide">儲存停靠點</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>店舖（出發點）</h2>
+          <form id="shop-form" class="grid-form">
+            <label>名稱 <input name="name"></label>
+            <label class="wide">地址 <input name="address"></label>
+            <label>緯度 <input name="lat" type="number" step="any"></label>
+            <label>經度 <input name="lng" type="number" step="any"></label>
+            <button type="submit" class="primary wide">儲存</button>
+          </form>
+          <p class="hint" id="google-status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="map-wrap">
+      <div id="map"></div>
+      <p class="attribution">路線：Google Maps ／ Weather data © OpenWeather ／ 警報出典：気象庁ホームページ</p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
