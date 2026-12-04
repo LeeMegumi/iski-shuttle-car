@@ -15,15 +15,31 @@ const STATUS = { planned: '待出發', en_route: '行駛中', done: '已回店',
 
 let state = null;
 
-function toast(msg) {
+function toast(msg, isError = false) {
   const el = $('#toast');
   el.textContent = msg;
+  el.classList.toggle('error', isError);
   el.classList.remove('hidden');
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.add('hidden'), 3000);
 }
 
+let busyCount = 0;
+function setBusy(delta) {
+  busyCount = Math.max(0, busyCount + delta);
+  $('#busy').classList.toggle('hidden', busyCount === 0);
+}
+
 async function api(method, url, body) {
+  if (method !== 'GET') setBusy(1);
+  try {
+    return await apiInner(method, url, body);
+  } finally {
+    if (method !== 'GET') setBusy(-1);
+  }
+}
+
+async function apiInner(method, url, body) {
   const res = await fetch(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -35,7 +51,7 @@ async function api(method, url, body) {
   }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    toast(json.error || '發生錯誤');
+    toast(json.error || '發生錯誤', true);
     throw new Error(json.error);
   }
   return json;
@@ -72,9 +88,10 @@ async function refresh() {
 let ws;
 function connectWs() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { $('#conn').textContent = '● 即時連線中'; };
+  ws.onopen = () => { $('#conn').textContent = '即時連線中'; $('#conn-dot').className = 'pulse'; };
   ws.onclose = () => {
-    $('#conn').textContent = '○ 重新連線中…';
+    $('#conn').textContent = '重新連線中…';
+    $('#conn-dot').className = 'pulse off';
     setTimeout(connectWs, 3000);
   };
   let pending;
@@ -108,7 +125,7 @@ function render() {
 function renderWeather() {
   const w = state.weather;
   const o = w.owm;
-  const cls = w.effectiveFactor >= 1.5 ? 'danger' : w.effectiveFactor > 1 ? 'warn' : 'ok';
+  const cls = w.mode.manual ? 'storm' : w.effectiveFactor >= 1.5 ? 'danger' : w.effectiveFactor > 1 ? 'warn' : 'ok';
   const parts = [`<span class="badge ${cls}">時間係數 ×${w.effectiveFactor}${w.mode.manual ? '（手動）' : ''}</span>`];
   parts.push(`<span>${esc(w.level)}</span>`);
   if (o) parts.push(`<span>${esc(o.description)} ${o.temp ?? '-'}°C 風 ${o.wind ?? '-'} m/s 雪 ${o.snow1h ?? 0} mm/h</span>`);
@@ -143,11 +160,12 @@ function renderStopsSelect() {
 
 function renderWaiting() {
   const list = state.bookings.filter((b) => b.status === 'waiting');
+  $('#waiting-count').textContent = list.length ? `${list.length} 組・${list.reduce((n, b) => n + b.party_size, 0)} 人` : '';
   $('#waiting').innerHTML = list.length
     ? list
         .map(
           (b) => `<div class="row">
-        <input type="checkbox" class="pick" value="${b.id}">
+        <label class="material-checkbox"><input type="checkbox" class="pick" value="${b.id}"><span class="checkmark"></span></label>
         <div class="grow">
           <div>${esc(b.customer_name)} <span class="badge">${b.party_size} 人</span> <span class="badge">雪具 ${b.ski_count}</span>
           <span class="badge blue">${b.direction === 'from_shop' ? '送回' : '接來'}</span></div>
@@ -212,7 +230,7 @@ function renderTrips() {
       const seen = device?.last_at ? Math.round((Date.now() - new Date(device.last_at)) / 1000) : null;
       const gps = device
         ? seen != null && seen < 120
-          ? `<span class="badge ok">定位 ${seen} 秒前</span>`
+          ? `<span class="badge ok"><span class="pulse"></span>定位 ${seen} 秒前</span>`
           : `<span class="badge warn">定位${seen == null ? '尚未回傳' : `已 ${Math.round(seen / 60)} 分鐘未更新`}</span>`
         : '<span class="badge warn">此車未綁定定位裝置</span>';
       const stops = t.stops
@@ -220,10 +238,10 @@ function renderTrips() {
           const bs = t.bookings.filter((b) => b.stop_id === s.stop_id);
           return `<div class="stop-line ${s.arrived_at ? 'done' : ''}">
             <span class="eta">${s.arrived_at ? fmtTime(s.arrived_at) : fmtTime(s.eta)}</span>
-            <span class="grow">${i + 1}. ${esc(s.name)}
+            <span class="grow"><span class="name">${i + 1}. ${esc(s.name)}</span>
               <span class="sub">${bs.map((b) => `${esc(b.customer_name)}(${b.party_size})`).join('、')}</span>
             </span>
-            ${t.status === 'planned' ? `<button class="small" data-move="${t.id}:${i}:-1">↑</button><button class="small" data-move="${t.id}:${i}:1">↓</button>` : ''}
+            ${t.status === 'planned' ? `<button class="small" data-move="${t.id}:${i}:-1" aria-label="往前">↑</button><button class="small" data-move="${t.id}:${i}:1" aria-label="往後">↓</button>` : ''}
             ${t.status === 'en_route' && !s.arrived_at ? `<button class="small" data-arrive="${t.id}:${s.stop_id}">已到</button>` : ''}
           </div>`;
         })
@@ -234,25 +252,25 @@ function renderTrips() {
             ${t.status === 'planned' ? `<a href="#" data-unassign="${t.id}:${b.id}" title="移出這趟">✕</a>` : ''}</span>`,
         )
         .join(' ');
-      return `<div class="card">
+      const factor = t.weather_factor ?? 1;
+      return `<div class="card trip ${t.status}">
         <div class="trip-head">
           <h2>#${t.id} ${esc(t.vehicle_name ?? '未指定車輛')}</h2>
-          <span><span class="badge blue">${STATUS[t.status]}</span> ${gps}</span>
+          <span class="badges"><span class="badge ${t.status === 'en_route' ? 'ok' : 'blue'}">${STATUS[t.status]}</span>${['planned', 'en_route'].includes(t.status) ? gps : ''}</span>
         </div>
         <div class="trip-stats">
-          <span>出發 <b>${fmtTime(t.departed_at ?? t.planned_departure)}</b></span>
-          <span>預估回店 <b>${fmtTime(t.returned_at ?? t.est_return_at)}</b></span>
-          <span>整趟 ${fmtMin(t.est_duration_s)}（路況正常 ${fmtMin(t.base_duration_s)} × ${t.weather_factor ?? 1}）</span>
-          <span>${t.distance_m ? (t.distance_m / 1000).toFixed(1) + ' km' : ''}</span>
-          ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（未使用 Google）</span>' : ''}
+          <div class="stat"><div class="label">${t.departed_at ? '出發' : '預定出發'}</div><div class="value">${fmtTime(t.departed_at ?? t.planned_departure)}</div></div>
+          <div class="stat"><div class="label">${t.returned_at ? '回店' : '預估回店'}</div><div class="value">${fmtTime(t.returned_at ?? t.est_return_at)}</div></div>
+          <div class="stat"><div class="label">整趟時間</div><div class="value">${fmtMin(t.est_duration_s)} <small>${t.distance_m ? (t.distance_m / 1000).toFixed(1) + ' km' : ''}</small></div></div>
+          <div class="stat"><div class="label">天氣係數</div><div class="value">×${factor} <small>正常 ${fmtMin(t.base_duration_s)}</small></div></div>
         </div>
-        <div>${capacityBadges(t)}</div>
-        <div style="margin-top:6px">
-          <div class="stop-line"><span class="eta">${fmtTime(t.departed_at ?? t.planned_departure)}</span><span>🏠 ${esc(state.shop.name)} 出發</span></div>
+        <div class="badges">${capacityBadges(t)} ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（未使用 Google）</span>' : ''}</div>
+        <div class="timeline">
+          <div class="stop-line home"><span class="eta">${fmtTime(t.departed_at ?? t.planned_departure)}</span><span class="name">🏠 ${esc(state.shop.name)} 出發</span></div>
           ${stops}
-          <div class="stop-line"><span class="eta">${fmtTime(t.returned_at ?? t.est_return_at)}</span><span>🏠 回到 ${esc(state.shop.name)}</span></div>
+          <div class="stop-line home"><span class="eta">${fmtTime(t.returned_at ?? t.est_return_at)}</span><span class="name">🏠 回到 ${esc(state.shop.name)}</span></div>
         </div>
-        <div class="sub">${passengers}</div>
+        <div class="sub" style="margin-top:8px">${passengers}</div>
         <div class="actions">
           ${t.status === 'planned' ? `<button class="primary small" data-trip-action="${t.id}:depart">出發</button>` : ''}
           ${t.status === 'en_route' ? `<button class="primary small" data-trip-action="${t.id}:finish">已回店</button>` : ''}

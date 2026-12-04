@@ -44,7 +44,7 @@ async function load() {
   $('#vehicle').textContent = `裝置：${me.device.name}`;
   renderTrip();
   const w = me.weather;
-  $('#weather').textContent = w.effectiveFactor > 1 ? `天氣：${w.level}，預估時間 ×${w.effectiveFactor}` : '';
+  $('#weather').innerHTML = w.effectiveFactor > 1 ? `<span class="storm">${esc(w.mode.manual ? '風雪模式' : w.level)}・時間 ×${w.effectiveFactor}</span> 請小心駕駛` : '';
 }
 
 function renderTrip() {
@@ -57,7 +57,7 @@ function renderTrip() {
   const stops = t.stops
     .map((s) => {
       const names = t.bookings.filter((b) => b.stop_id === s.stop_id).map((b) => `${esc(b.customer_name)}(${b.party_size})`).join('、');
-      return `<div class="stop ${s.arrived_at ? 'done' : ''}"><span>${esc(s.name)}<br><small class="sub">${names}</small></span><b>${fmtTime(s.arrived_at ?? s.eta)}</b></div>`;
+      return `<div class="stop ${s.arrived_at ? 'done' : s === next ? 'next' : ''}"><span>${esc(s.name)}<br><small class="sub">${names}</small></span><b>${fmtTime(s.arrived_at ?? s.eta)}</b></div>`;
     })
     .join('');
   let buttons = '';
@@ -97,7 +97,7 @@ async function onPosition(pos) {
   const now = Date.now();
   const moved = lastSent.lat == null ? Infinity : distance(lastSent, p);
   $('#gps').className = 'status on';
-  $('#gps').textContent = `定位中（精度 ${Math.round(pos.coords.accuracy)} m）${new Date().toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo' })}`;
+  $('#gps-text').textContent = `定位中（精度 ${Math.round(pos.coords.accuracy)} m）${new Date().toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo' })}`;
   if (now - lastSent.at < SEND_EVERY_MS && moved < 50) return;
   lastSent = { at: now, ...p };
   try {
@@ -109,13 +109,13 @@ async function onPosition(pos) {
     });
   } catch (e) {
     $('#gps').className = 'status off';
-    $('#gps').textContent = `回傳失敗：${e.message}（會自動重試）`;
+    $('#gps-text').textContent = `回傳失敗：${e.message}（會自動重試）`;
   }
 }
 
 function onError(err) {
   $('#gps').className = 'status off';
-  $('#gps').textContent =
+  $('#gps-text').textContent =
     err.code === 1 ? '沒有定位權限：請到「設定 > 隱私權 > 定位服務 > Safari 網站」允許' : `定位錯誤：${err.message}`;
 }
 
