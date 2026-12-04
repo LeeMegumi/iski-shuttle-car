@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT || 3000);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || ADMIN_PASSWORD || 'dev-secret';
 const MAPS_BROWSER_KEY = process.env.GOOGLE_MAPS_BROWSER_KEY || '';
-const LIVE_RECALC_MS = Number(process.env.LIVE_RECALC_MINUTES || 4) * 60 * 1000;
+const LIVE_RECALC_MS = Number(process.env.LIVE_RECALC_MINUTES || 1) * 60 * 1000;
 const ARRIVE_RADIUS_M = Number(process.env.ARRIVE_RADIUS_METERS || 100);
 const SHOP_RADIUS_M = Number(process.env.SHOP_RADIUS_METERS || 150);
 

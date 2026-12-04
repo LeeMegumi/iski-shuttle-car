@@ -264,7 +264,7 @@ function renderTrips() {
           <div class="stat"><div class="label">整趟時間</div><div class="value">${fmtMin(t.est_duration_s)} <small>${t.distance_m ? (t.distance_m / 1000).toFixed(1) + ' km' : ''}</small></div></div>
           <div class="stat"><div class="label">天氣係數</div><div class="value">×${factor} <small>正常 ${fmtMin(t.base_duration_s)}</small></div></div>
         </div>
-        <div class="badges">${capacityBadges(t)} ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（未使用 Google）</span>' : ''}</div>
+        <div class="badges">${capacityBadges(t)} ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（未使用 Google）</span>' : t.route_source === 'mixed' ? '<span class="badge warn">部分路段為粗估</span>' : ''}</div>
         <div class="timeline">
           <div class="stop-line home"><span class="eta">${fmtTime(t.departed_at ?? t.planned_departure)}</span><span class="name">🏠 ${esc(state.shop.name)} 出發</span></div>
           ${stops}
@@ -497,13 +497,15 @@ async function renderMap() {
   markers.lines.forEach((l) => l.setMap(null));
   markers.lines = state.trips
     .filter((t) => t.polyline && ['planned', 'en_route'].includes(t.status))
-    .map((t) => new google.maps.Polyline({
-      map,
-      path: google.maps.geometry.encoding.decodePath(t.polyline),
-      strokeColor: t.status === 'en_route' ? '#1a7f37' : '#1f6feb',
-      strokeOpacity: 0.7,
-      strokeWeight: 4,
-    }));
+    .flatMap((t) =>
+      t.polyline.split('\n').map((enc) => new google.maps.Polyline({
+        map,
+        path: google.maps.geometry.encoding.decodePath(enc),
+        strokeColor: t.status === 'en_route' ? '#16803c' : '#1e6fd9',
+        strokeOpacity: 0.7,
+        strokeWeight: 4,
+      })),
+    );
   updateMapVehicles();
 }
 

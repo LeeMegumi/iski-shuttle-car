@@ -8,7 +8,8 @@ const MAX_INTERMEDIATES = 10;
 export const hasGoogle = () => Boolean(SERVER_KEY);
 
 let callCount = { day: new Date().toISOString().slice(0, 10), routes: 0, geocode: 0 };
-const DAILY_ROUTE_LIMIT = Number(process.env.GOOGLE_ROUTES_DAILY_LIMIT || 300);
+// 預設每天 320 次 × 31 天 ≈ 9,900 次，維持在每月 10,000 次免費額度內
+const DAILY_ROUTE_LIMIT = Number(process.env.GOOGLE_ROUTES_DAILY_LIMIT || 320);
 
 function bumpCounter(kind) {
   const today = new Date().toISOString().slice(0, 10);
@@ -45,16 +46,43 @@ function estimateLegs(points) {
 }
 
 /**
- * 算一條依序經過 points 的開車路線。
+ * 算一條依序經過 points 的開車路線。停靠點數量不限：
+ * 超過 10 個中途點時，自動拆成多段分別呼叫（每段都維持 Essentials 計價），再接起來。
  * @param {{lat:number,lng:number}[]} points 第一個是起點、最後一個是終點
  * @returns {Promise<{legs:{duration_s:number,distance_m:number}[], polyline:string|null, source:string}>}
+ *   polyline 若有多段，以換行字元分隔（encoded polyline 本身不含換行）。
  */
 export async function computeRoute(points) {
   if (points.length < 2) return { legs: [], polyline: null, source: 'estimate' };
   if (points.some((p) => p.lat == null || p.lng == null)) {
     throw new Error('有停靠點還沒有座標，請先在「停靠點」頁設定地址或座標。');
   }
-  if (!SERVER_KEY || points.length - 2 > MAX_INTERMEDIATES) return estimateLegs(points);
+  const CHUNK = MAX_INTERMEDIATES + 2; // 起點 + 10 個中途點 + 終點
+  if (points.length <= CHUNK) return computeRouteSingle(points);
+
+  const legs = [];
+  const polylines = [];
+  const sources = new Set();
+  for (let i = 0; i < points.length - 1; i += CHUNK - 1) {
+    const part = points.slice(i, i + CHUNK); // 每段的終點就是下一段的起點
+    const r = await computeRouteSingle(part);
+    legs.push(...r.legs);
+    if (r.polyline) polylines.push(r.polyline);
+    sources.add(r.source);
+  }
+  return {
+    legs,
+    polyline: polylines.length ? polylines.join('\n') : null,
+    source: sources.size === 1 ? [...sources][0] : 'mixed',
+  };
+}
+
+export function routeChunkCount(pointCount) {
+  return pointCount <= MAX_INTERMEDIATES + 2 ? 1 : Math.ceil((pointCount - 1) / (MAX_INTERMEDIATES + 1));
+}
+
+async function computeRouteSingle(points) {
+  if (!SERVER_KEY) return estimateLegs(points);
   if (callCount.routes >= DAILY_ROUTE_LIMIT) return estimateLegs(points);
 
   const toWaypoint = (p) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
