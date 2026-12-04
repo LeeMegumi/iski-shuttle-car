@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="接駁司機">
+  <meta name="theme-color" content="#0d1b2a">
+  <link rel="manifest" href="/driver-manifest.json">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <title>接駁車司機</title>
+  <style>
+    /* 雪地場控・司機畫面（深色）— 規則見 DESIGN.md；脈動點取自 Uiverse（Yaya12085，MIT） */
+    :root { --night: #0b1b2b; --night-2: #15293f; --line: #23405f; --on-night: #eaf2fb; --muted: #9fb3c8;
+            --accent: #1e6fd9; --ok: #16803c; --storm: #e08a00; --danger: #c9302c;
+            font-family: -apple-system, "Hiragino Sans", "Noto Sans TC", "Noto Sans JP", sans-serif; color: var(--on-night); background: var(--night); }
+    body { margin: 0; padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px); background: var(--night); }
+    h1 { font-size: 24px; margin: 12px 0 2px; }
+    h1::before { content: "❄ "; color: #8fc1ff; }
+    .sub { color: var(--muted); font-size: 14px; }
+    .box { background: var(--night-2); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 14px 0; }
+    .big { font-size: 26px; font-weight: 700; }
+    button { width: 100%; min-height: 60px; font: inherit; font-size: 20px; padding: 14px; border-radius: 14px; border: none; margin-top: 12px; font-weight: 700; }
+    button:active { transform: translateY(1px); opacity: .9; }
+    .go { background: var(--accent); color: #fff; }
+    .ok { background: var(--ok); color: #fff; }
+    .gray { background: #2c4462; color: #fff; }
+    .stop { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 18px; }
+    .stop b { font-size: 24px; font-variant-numeric: tabular-nums; }
+    .stop.next { color: #fff; }
+    .stop.next b { color: #8fc1ff; }
+    .stop.done { color: #6f8399; }
+    .stop.done span:first-child { text-decoration: line-through; }
+    .status { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 12px 14px; border-radius: 12px; background: #2c4462; }
+    .status.on { background: rgba(22, 128, 60, .3); border: 1px solid #1f9d4d; }
+    .status.off { background: rgba(201, 48, 44, .25); border: 1px solid var(--danger); }
+    .warn { color: #ffcc66; }
+    .storm { display: inline-block; background: var(--storm); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+    .pulse { display: inline-block; height: 12px; width: 12px; border-radius: 50%; background: #3ddc84; animation: 1.5s pulse-ring infinite ease-in-out; flex: none; }
+    .status.off .pulse { background: #ff7b72; animation: none; }
+    @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(61, 220, 132, .9); } 100% { box-shadow: 0 0 0 10px rgba(61, 220, 132, 0); } }
+  </style>
+</head>
+<body>
+  <h1 id="title">接駁車司機</h1>
+  <div class="sub" id="vehicle"></div>
+
+  <div class="box">
+    <div id="gps" class="status off"><span class="pulse"></span><span id="gps-text">定位未開始</span></div>
+    <button id="start-gps" class="go">開始回傳定位</button>
+    <p class="sub">請把手機固定在車架上並接上充電，保持這個畫面開著。螢幕鎖定或切到其他 App 時，定位會暫停。</p>
+  </div>
+
+  <div id="trip"></div>
+  <p class="sub" id="weather"></p>
+
+  <script src="/driver.js" type="module"></script>
+</body>
+</html>
