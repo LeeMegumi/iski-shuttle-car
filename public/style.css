@@ -1,0 +1,173 @@
+/* 雪地場控 Snow Dispatch — 規則見 DESIGN.md */
+:root {
+  --accent: #1e6fd9;
+  --accent-soft: #e3eefc;
+  --storm: #e08a00;
+  --bg: #f3f6fa;
+  --surface: #fff;
+  --surface-2: #f8fafc;
+  --line: #dde4ee;
+  --night: #0b1b2b;
+  --night-2: #15293f;
+  --ink: #0f1f33;
+  --muted: #5d6b7e;
+  --on-night: #eaf2fb;
+  --ok: #16803c;
+  --warn: #b86e00;
+  --danger: #c9302c;
+  --shadow: 0 1px 2px rgba(15, 31, 51, .06);
+  --shadow-float: 0 12px 32px rgba(11, 27, 43, .18);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans TC", "Noto Sans JP", "PingFang TC", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+h1 { font-size: 18px; font-weight: 700; margin: 0; letter-spacing: .02em; }
+h2 { font-size: 15px; font-weight: 700; margin: 0; display: inline; }
+.hidden { display: none !important; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* ---------- 頂部列 ---------- */
+.topbar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  min-height: 52px; padding: 8px 16px; background: var(--night); color: var(--on-night);
+}
+.topbar h1::before { content: "❄"; margin-right: 6px; color: #8fc1ff; }
+.weather { flex: 1; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.storm-toggle { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.storm-toggle input[type=number] { width: 64px; background: var(--night-2); color: var(--on-night); border-color: #2a4260; }
+.conn { font-size: 12px; display: flex; align-items: center; gap: 8px; opacity: .9; }
+
+/* ---------- 版面 ---------- */
+.layout { display: grid; grid-template-columns: minmax(400px, 560px) 1fr; height: calc(100vh - 52px); }
+.panel { overflow-y: auto; padding: 16px; }
+.map-wrap { position: relative; border-left: 1px solid var(--line); }
+#map { position: absolute; inset: 0 0 22px 0; background: #e6ecf3; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 24px; text-align: center; }
+.attribution { position: absolute; bottom: 0; left: 0; right: 0; margin: 0; font-size: 11px; color: var(--muted); padding: 3px 10px; background: var(--surface); border-top: 1px solid var(--line); }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; height: auto; }
+  .map-wrap { height: 60vh; border-left: none; border-top: 1px solid var(--line); }
+}
+
+/* ---------- 分頁 ---------- */
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; background: #e6ecf3; padding: 4px; border-radius: 10px; }
+.tabs button { flex: 1; border: none; background: transparent; color: var(--muted); font-weight: 600; }
+.tabs button.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+
+/* ---------- 卡片與表單 ---------- */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
+details summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+details summary::after { content: "▾"; color: var(--muted); transition: transform .2s; }
+details:not([open]) summary::after { transform: rotate(-90deg); }
+details summary::-webkit-details-marker { display: none; }
+.card-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.count { font-size: 12px; color: var(--muted); }
+
+.grid-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; }
+.grid-form label { display: flex; flex-direction: column; font-size: 12px; font-weight: 600; color: var(--muted); gap: 4px; }
+.grid-form .wide { grid-column: 1 / -1; }
+input, select, button { font: inherit; font-size: 14px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+button { cursor: pointer; font-weight: 600; transition: border-color .15s, background .15s, transform .05s; }
+button:hover { border-color: var(--accent); }
+button:active { transform: translateY(1px); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:hover { background: #185fbd; }
+button.danger { color: var(--danger); }
+button.danger:hover { border-color: var(--danger); background: #fff5f5; }
+button.small { font-size: 12px; min-height: 28px; padding: 2px 10px; }
+button:disabled { opacity: .5; cursor: progress; }
+.hint { font-size: 12px; color: var(--muted); margin: 4px 0 8px; line-height: 1.6; }
+.error { color: var(--danger); font-size: 13px; }
+
+.row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.row:last-child { border-bottom: none; }
+.row .grow { flex: 1; min-width: 0; }
+.sub { font-size: 12px; color: var(--muted); }
+.assign-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.assign-bar select, .assign-bar input { flex: 1; min-width: 120px; }
+
+/* ---------- 徽章 ---------- */
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #edf1f6; color: var(--ink); white-space: nowrap; }
+.badge.ok { background: #dcf5e4; color: var(--ok); }
+.badge.warn { background: #fdf0d9; color: var(--warn); }
+.badge.danger { background: #fde2e1; color: var(--danger); }
+.badge.blue { background: var(--accent-soft); color: var(--accent); }
+.badge.storm { background: var(--storm); color: #fff; }
+.topbar .badge { background: rgba(255, 255, 255, .12); color: var(--on-night); }
+.topbar .badge.ok { background: rgba(22, 128, 60, .35); color: #c9f2d6; }
+.topbar .badge.warn, .topbar .badge.storm { background: var(--storm); color: #fff; }
+.topbar .badge.danger { background: var(--danger); color: #fff; }
+.badge a { color: inherit; text-decoration: none; opacity: .6; }
+.badge a:hover { opacity: 1; }
+
+/* ---------- 趟次卡片 ---------- */
+.trip { border-left: 4px solid var(--accent); }
+.trip.en_route { border-left-color: var(--ok); }
+.trip.done, .trip.cancelled { border-left-color: var(--line); opacity: .75; }
+.trip-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.trip-head .badges { display: flex; gap: 6px; align-items: center; }
+.trip-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0; }
+.stat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.stat .label { font-size: 11px; color: var(--muted); font-weight: 600; }
+.stat .value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .value small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+.timeline { margin-top: 8px; border-left: 2px solid var(--line); margin-left: 24px; padding-left: 0; }
+.stop-line { display: flex; gap: 10px; align-items: center; font-size: 14px; padding: 6px 0 6px 0; margin-left: -28px; }
+.stop-line .eta { font-variant-numeric: tabular-nums; min-width: 52px; font-weight: 700; text-align: right; background: var(--surface); }
+.stop-line .grow { flex: 1; min-width: 0; }
+.stop-line.done { color: var(--muted); }
+.stop-line.done .name { text-decoration: line-through; }
+.stop-line.home .name { font-weight: 600; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; word-break: break-all; background: var(--surface-2); border: 1px solid var(--line); padding: 1px 4px; border-radius: 4px; }
+
+/* ---------- 浮層 ---------- */
+.overlay { position: fixed; inset: 0; background: rgba(11, 27, 43, .72); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.login-card { width: 340px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow-float); }
+.login-card h1::before { content: "❄ "; color: var(--accent); }
+.login-card label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); background: var(--night); color: var(--on-night); padding: 10px 18px; border-radius: 10px; z-index: 20; font-size: 14px; box-shadow: var(--shadow-float); border-left: 4px solid var(--accent); }
+.toast.error { border-left-color: var(--danger); }
+
+/* ---------- Uiverse 元件（MIT，來源見 CREDITS.md） ---------- */
+
+/* Toggle — The-Best-Codes／風雪模式（琥珀色） */
+.toggle-switch { display: inline-block; position: relative; width: 48px; height: 26px; flex: none; }
+.toggle-input { position: absolute; opacity: 0; width: 0; height: 0; }
+.toggle-label { position: absolute; inset: 0; background-color: #4a5d75; border-radius: 26px; cursor: pointer; transition: background-color .3s; }
+.toggle-label::before { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; background-color: #fff; border-radius: 50%; transition: transform .3s; }
+.toggle-input:checked + .toggle-label { background-color: var(--storm); }
+.toggle-input:checked + .toggle-label::before { transform: translateX(22px); }
+.toggle-input:focus-visible + .toggle-label { box-shadow: 0 0 0 3px rgba(224, 138, 0, .4); }
+
+/* Checkbox — Gautammsharma／客人勾選（海軍藍） */
+.material-checkbox { display: flex; align-items: center; cursor: pointer; flex: none; }
+.material-checkbox input[type="checkbox"] { position: absolute; opacity: 0; width: 0; height: 0; min-height: 0; }
+.checkmark { position: relative; display: inline-block; width: 20px; height: 20px; border: 2px solid #9aa8ba; border-radius: 5px; transition: all .2s; }
+.material-checkbox input[type="checkbox"]:checked ~ .checkmark { background-color: var(--night); border-color: var(--night); }
+.material-checkbox input[type="checkbox"]:checked ~ .checkmark::after { content: ""; position: absolute; top: 1px; left: 5px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.material-checkbox input[type="checkbox"]:focus-visible ~ .checkmark { box-shadow: 0 0 0 3px var(--accent-soft); }
+.material-checkbox:hover .checkmark { border-color: var(--accent); }
+
+/* Pulse dot — Yaya12085／即時連線、定位新鮮 */
+.pulse { display: inline-block; height: 10px; width: 10px; border-radius: 50%; background-color: #3ddc84; animation: 1.5s pulse-ring infinite ease-in-out; flex: none; }
+.pulse.off { background-color: #8a97a8; animation: none; }
+.pulse.warn { background-color: var(--storm); animation: none; }
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(61, 220, 132, .9); }
+  100% { box-shadow: 0 0 0 8px rgba(61, 220, 132, 0); }
+}
+
+/* Dots loader — adamgiebl／送出或計算中（冰河藍） */
+.dots-container { display: inline-flex; align-items: center; gap: 5px; }
+.dots-container .dot { height: 7px; width: 7px; border-radius: 50%; background-color: #b3d4fc; animation: dot-pulse 1.5s infinite ease-in-out; }
+.dots-container .dot:nth-child(1) { animation-delay: -.3s; }
+.dots-container .dot:nth-child(2) { animation-delay: -.1s; }
+.dots-container .dot:nth-child(3) { animation-delay: .1s; }
+@keyframes dot-pulse {
+  0% { transform: scale(.8); background-color: #b3d4fc; box-shadow: 0 0 0 0 rgba(178, 212, 252, .7); }
+  50% { transform: scale(1.2); background-color: #6fa8ff; box-shadow: 0 0 0 5px rgba(178, 212, 252, 0); }
+  100% { transform: scale(.8); background-color: #b3d4fc; box-shadow: 0 0 0 0 rgba(178, 212, 252, .7); }
+}
