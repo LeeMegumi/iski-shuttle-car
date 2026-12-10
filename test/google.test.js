@@ -33,3 +33,11 @@ test('超過 10 個中途點會拆段，每段都不超過 10 個', async () => 
   assert.equal(calls.length, routeChunkCount(27));
   assert.equal(r.polyline.split('\n').length, calls.length);
 });
+
+const { parseStopLine } = await import('../src/google.js');
+test('批次匯入的行解析', () => {
+  assert.deepEqual(parseStopLine('NASPA New Otani'), { name: 'NASPA New Otani', lat: null, lng: null, address: null });
+  assert.deepEqual(parseStopLine('ロッジ,36.93,138.80'), { name: 'ロッジ', lat: 36.93, lng: 138.8, address: null });
+  assert.deepEqual(parseStopLine('ロッジ\t湯沢町湯沢2448'), { name: 'ロッジ', lat: null, lng: null, address: '湯沢町湯沢2448' });
+  assert.equal(parseStopLine('  '), null);
+});

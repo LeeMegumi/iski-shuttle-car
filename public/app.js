@@ -382,6 +382,35 @@ $('#stop-form').addEventListener('submit', async (e) => {
   toast('停靠點已儲存');
 });
 
+$('#import-btn').addEventListener('click', async () => {
+  const lines = $('#import-text').value.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return toast('請先貼上停靠點清單', true);
+  const btn = $('#import-btn');
+  btn.disabled = true;
+  const all = [];
+  const LABEL = { added: ['ok', '已新增'], skipped: ['', '已跳過'], failed: ['danger', '失敗'] };
+  try {
+    for (let i = 0; i < lines.length; i += 10) {
+      btn.textContent = `匯入中 ${Math.min(i + 10, lines.length)}/${lines.length}…`;
+      const { results } = await api('POST', '/api/stops/import', { lines: lines.slice(i, i + 10) });
+      all.push(...results);
+      const count = (k) => all.filter((r) => r.status === k).length;
+      $('#import-result').innerHTML =
+        `<p class="hint">新增 ${count('added')}・跳過 ${count('skipped')}・失敗 ${count('failed')}</p>` +
+        all
+          .filter((r) => r.status !== 'added' || r.message)
+          .map((r) => `<div class="row"><span class="badge ${LABEL[r.status][0]}">${LABEL[r.status][1]}</span><span class="grow">${esc(r.name)}<div class="sub">${esc(r.message ?? '')}</div></span></div>`)
+          .join('');
+    }
+    // 失敗的留在輸入框，方便修改後重試
+    $('#import-text').value = all.filter((r) => r.status === 'failed').map((r) => r.name).join('\n');
+    toast('匯入完成');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '開始匯入';
+  }
+});
+
 $('#shop-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   await api('PUT', '/api/settings/shop', formData(e.target));

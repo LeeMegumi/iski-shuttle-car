@@ -110,6 +110,13 @@
             <label class="wide">備註 <input name="notes" placeholder="例：在正門迴轉道等候"></label>
             <button type="submit" class="primary wide">儲存停靠點</button>
           </form>
+          <details class="import-box">
+            <summary><h2>批次匯入</h2></summary>
+            <p class="hint">每行一個停靠點。只寫名稱時，系統會用店名向 Google 查位置；也可以寫「名稱,地址」或「名稱,緯度,經度」。已經有同名的會自動跳過。</p>
+            <textarea id="import-text" rows="8" placeholder="湯沢グランドホテル&#10;NASPA New Otani&#10;〇〇ロッジ,36.9301,138.8052"></textarea>
+            <button id="import-btn" class="primary">開始匯入</button>
+            <div id="import-result"></div>
+          </details>
         </div>
 
         <div class="card">
