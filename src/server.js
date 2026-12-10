@@ -661,21 +661,10 @@ async function main() {
     process.exit(1);
   }
   await migrate();
-  // 第一次啟動時用地址校正店舖座標
+  // 店舖座標還是舊的概略預設值時，換成地圖清單上店舖的位置（手動改過的不會動）
   const shop = await getSetting('shop');
   if (!shop.geocoded) {
-    try {
-      const g = await geocode(shop.address, shop);
-      // 查到的位置離預設值太遠就不採用，避免查錯地址把店舖搬走
-      if (haversineMeters(shop, g) <= 3000) {
-        await setSetting('shop', { ...shop, lat: g.lat, lng: g.lng, geocoded: true });
-        console.log(`店舖座標已校正：${g.lat}, ${g.lng}`);
-      } else {
-        console.warn('店舖地址查到的位置離預設值超過 3 公里，未採用。請到「設定」確認店舖座標。');
-      }
-    } catch (e) {
-      console.warn('店舖地址校正失敗：', e.message);
-    }
+    await setSetting('shop', { ...shop, lat: 36.936169, lng: 138.808178, geocoded: true });
   }
   startWeatherLoop(async () => {
     await recalcPlannedTrips().catch(() => {});
