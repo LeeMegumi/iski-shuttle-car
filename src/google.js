@@ -1,6 +1,9 @@
+// 路線與地點查詢。優先順序：Google（有金鑰時）→ 開放地圖（OpenRouteService／國土地理院，免綁卡）→ 直線粗估。
 // Google Maps Platform：Routes API（算路線時間）與 Geocoding API（地址轉座標）。
 // 只使用 Essentials 等級的功能：不開 TRAFFIC_AWARE、不開 optimizeWaypointOrder、中途點最多 10 個，
 // 這樣每月 10,000 次以內免費。沒有設定金鑰時，改用直線距離粗估，系統仍可運作。
+
+import { hasOrs, orsRoute, orsFindPlace, gsiGeocode } from './openmap.js';
 
 const SERVER_KEY = process.env.GOOGLE_MAPS_SERVER_KEY || '';
 const MAX_INTERMEDIATES = 10;
@@ -9,7 +12,12 @@ export const hasGoogle = () => Boolean(SERVER_KEY);
 
 let callCount = { day: new Date().toISOString().slice(0, 10), routes: 0, geocode: 0 };
 // 預設每天 320 次 × 31 天 ≈ 9,900 次，維持在每月 10,000 次免費額度內
-const DAILY_ROUTE_LIMIT = Number(process.env.GOOGLE_ROUTES_DAILY_LIMIT || 320);
+const DAILY_ROUTE_LIMIT = SERVER_KEY
+  ? Number(process.env.GOOGLE_ROUTES_DAILY_LIMIT || 320)
+  : Number(process.env.ORS_DAILY_LIMIT || 1800); // OpenRouteService 免費方案每天 2,000 次
+
+/** 目前用哪個服務算車程：google / ors / none（直線粗估） */
+export const routingProvider = () => (SERVER_KEY ? 'google' : hasOrs() ? 'ors' : 'none');
 
 function bumpCounter(kind) {
   const today = new Date().toISOString().slice(0, 10);
@@ -82,8 +90,17 @@ export function routeChunkCount(pointCount) {
 }
 
 async function computeRouteSingle(points) {
-  if (!SERVER_KEY) return estimateLegs(points);
+  if (routingProvider() === 'none') return estimateLegs(points);
   if (callCount.routes >= DAILY_ROUTE_LIMIT) return estimateLegs(points);
+  if (!SERVER_KEY) {
+    bumpCounter('routes');
+    try {
+      return await orsRoute(points);
+    } catch (err) {
+      console.warn('OpenRouteService 失敗，改用粗估：', err.message);
+      return estimateLegs(points);
+    }
+  }
 
   const toWaypoint = (p) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
   const body = {
@@ -127,9 +144,9 @@ async function computeRouteSingle(points) {
   }
 }
 
-export async function geocode(address) {
-  if (!SERVER_KEY) throw new Error('尚未設定 GOOGLE_MAPS_SERVER_KEY，請直接輸入座標。');
+export async function geocode(address, center) {
   bumpCounter('geocode');
+  if (!SERVER_KEY) return gsiGeocode(address, center);
   const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
   url.searchParams.set('address', address);
   url.searchParams.set('language', 'ja');
@@ -149,8 +166,8 @@ export async function geocode(address) {
  * 需要在 Google Cloud 啟用「Places API (New)」。
  */
 export async function findPlace(query, center) {
-  if (!SERVER_KEY) throw new Error('尚未設定 GOOGLE_MAPS_SERVER_KEY');
   bumpCounter('geocode');
+  if (!SERVER_KEY) return orsFindPlace(query, center);
   const body = { textQuery: query, languageCode: 'ja', regionCode: 'JP', pageSize: 1 };
   if (center?.lat != null) {
     body.locationBias = { circle: { center: { latitude: center.lat, longitude: center.lng }, radius: 30000 } };

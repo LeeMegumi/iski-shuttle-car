@@ -14,13 +14,13 @@ export const pool = new Pool({
 export const q = (text, params) => pool.query(text, params);
 
 // 店舖預設值：新潟県南魚沼郡湯沢町大字湯沢2448
-// 座標為概略值；設定 GOOGLE_MAPS_SERVER_KEY 後啟動時會自動用地址校正，也可在「設定」頁手動修改。
+// 座標取自店舖在地圖清單上的位置，可在「設定」頁手動修改。
 const DEFAULT_SHOP = {
   name: '店舖',
   address: '〒949-6101 新潟県南魚沼郡湯沢町大字湯沢2448',
-  lat: 36.9340,
-  lng: 138.8160,
-  geocoded: false,
+  lat: 36.936169,
+  lng: 138.808178,
+  geocoded: true,
 };
 
 const SCHEMA = `

@@ -264,7 +264,7 @@ function renderTrips() {
           <div class="stat"><div class="label">整趟時間</div><div class="value">${fmtMin(t.est_duration_s)} <small>${t.distance_m ? (t.distance_m / 1000).toFixed(1) + ' km' : ''}</small></div></div>
           <div class="stat"><div class="label">天氣係數</div><div class="value">×${factor} <small>正常 ${fmtMin(t.base_duration_s)}</small></div></div>
         </div>
-        <div class="badges">${capacityBadges(t)} ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（未使用 Google）</span>' : t.route_source === 'mixed' ? '<span class="badge warn">部分路段為粗估</span>' : ''}</div>
+        <div class="badges">${capacityBadges(t)} ${t.route_source === 'estimate' ? '<span class="badge warn">粗估（直線距離）</span>' : t.route_source === 'mixed' ? '<span class="badge warn">部分路段為粗估</span>' : ''}</div>
         <div class="timeline">
           <div class="stop-line home"><span class="eta">${fmtTime(t.departed_at ?? t.planned_departure)}</span><span class="name">🏠 ${esc(state.shop.name)} 出發</span></div>
           ${stops}
@@ -478,63 +478,85 @@ function renderStops() {
 function renderShop() {
   const f = $('#shop-form');
   if (document.activeElement?.form !== f) fillFormQuiet(f, state.shop);
-  const g = state.google;
-  $('#google-status').textContent = g.serverKey
-    ? `Google 路線計算：已啟用（今天已呼叫 ${g.usage.routes} 次，每日上限 ${g.usage.dailyRouteLimit} 次）`
-    : 'Google 路線計算：尚未設定金鑰，目前用直線距離粗估時間。';
+  const r = state.routing;
+  const used = `今天已計算 ${r.usage.routes} 次，每日上限 ${r.usage.dailyRouteLimit} 次`;
+  $('#google-status').textContent =
+    r.provider === 'google' ? `車程計算：Google（${used}）`
+    : r.provider === 'ors' ? `車程計算：OpenRouteService 開放地圖（${used}）`
+    : '車程計算：尚未設定金鑰，目前用直線距離粗估時間。設定 ORS_API_KEY 後會改用實際道路計算。';
 }
 function fillFormQuiet(form, obj) {
   for (const el of form.elements) if (el.name && obj && el.name in obj) el.value = obj[el.name] ?? '';
 }
 
-// ---------- 地圖 ----------
+// ---------- 地圖（Leaflet + 國土地理院圖資，不需要金鑰） ----------
 let map;
 let mapReady = false;
-const markers = { shop: null, stops: [], vehicles: new Map(), lines: [] };
+const markers = { shop: null, stops: null, lines: null, vehicles: new Map() };
 
-function loadGoogleMaps(key) {
-  return new Promise((resolve, reject) => {
-    window.__initMap = resolve;
-    const s = document.createElement('script');
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=geometry&language=ja&region=JP&callback=__initMap`;
-    s.async = true;
-    s.onerror = reject;
-    document.head.appendChild(s);
-  });
+// Google 與 OpenRouteService 的路線都是同一種 encoded polyline（精度 5）
+function decodePolyline(str) {
+  const out = [];
+  let i = 0, lat = 0, lng = 0;
+  while (i < str.length) {
+    for (const which of [0, 1]) {
+      let shift = 0, result = 0, b;
+      do {
+        b = str.charCodeAt(i++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20 && i < str.length);
+      const d = result & 1 ? ~(result >> 1) : result >> 1;
+      if (which === 0) lat += d; else lng += d;
+    }
+    out.push([lat / 1e5, lng / 1e5]);
+  }
+  return out;
 }
 
-async function renderMap() {
-  if (!state.mapsBrowserKey) {
-    $('#map').textContent = '尚未設定 GOOGLE_MAPS_BROWSER_KEY，地圖不顯示（其他功能可正常使用）。';
+const textIcon = (text, cls) => L.divIcon({ className: `map-pin ${cls}`, html: text, iconSize: [28, 28], iconAnchor: [14, 14] });
+
+function renderMap() {
+  if (typeof L === 'undefined') {
+    $('#map').textContent = '地圖元件載入失敗，請重新整理頁面（其他功能可正常使用）。';
     return;
   }
+  const shopPos = [state.shop.lat, state.shop.lng];
   if (!mapReady) {
-    if (renderMap.loading) return;
-    renderMap.loading = true;
-    await loadGoogleMaps(state.mapsBrowserKey);
-    map = new google.maps.Map($('#map'), { center: state.shop, zoom: 13, mapTypeControl: false, streetViewControl: false });
+    $('#map').textContent = '';
+    map = L.map('map', { zoomControl: true }).setView(shopPos, 13);
+    L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+      minZoom: 5,
+      maxZoom: 18,
+      attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>',
+    }).addTo(map);
+    markers.stops = L.layerGroup().addTo(map);
+    markers.lines = L.layerGroup().addTo(map);
     mapReady = true;
   }
-  if (!markers.shop) markers.shop = new google.maps.Marker({ map, position: state.shop, label: '店', title: state.shop.name });
-  markers.shop.setPosition(state.shop);
+  if (!markers.shop) markers.shop = L.marker(shopPos, { icon: textIcon('店', 'shop'), zIndexOffset: 500 }).addTo(map);
+  markers.shop.setLatLng(shopPos).bindTooltip(state.shop.name);
 
-  markers.stops.forEach((m) => m.setMap(null));
-  markers.stops = state.stops
-    .filter((s) => s.lat != null)
-    .map((s) => new google.maps.Marker({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#1f6feb', fillOpacity: 1, strokeWeight: 1, strokeColor: '#fff' } }));
+  markers.stops.clearLayers();
+  for (const s of state.stops) {
+    if (s.lat == null) continue;
+    L.circleMarker([s.lat, s.lng], { radius: 6, color: '#fff', weight: 1.5, fillColor: '#1e6fd9', fillOpacity: 1 })
+      .bindTooltip(s.name)
+      .addTo(markers.stops);
+  }
 
-  markers.lines.forEach((l) => l.setMap(null));
-  markers.lines = state.trips
-    .filter((t) => t.polyline && ['planned', 'en_route'].includes(t.status))
-    .flatMap((t) =>
-      t.polyline.split('\n').map((enc) => new google.maps.Polyline({
-        map,
-        path: google.maps.geometry.encoding.decodePath(enc),
-        strokeColor: t.status === 'en_route' ? '#16803c' : '#1e6fd9',
-        strokeOpacity: 0.7,
-        strokeWeight: 4,
-      })),
-    );
+  markers.lines.clearLayers();
+  for (const t of state.trips) {
+    if (!['planned', 'en_route'].includes(t.status)) continue;
+    const color = t.status === 'en_route' ? '#16803c' : '#1e6fd9';
+    if (t.polyline) {
+      for (const enc of t.polyline.split('\n')) L.polyline(decodePolyline(enc), { color, opacity: 0.75, weight: 4 }).addTo(markers.lines);
+    } else {
+      // 沒有實際路線（粗估）時，用虛線把各站連起來
+      const pts = [shopPos, ...t.stops.filter((s) => s.lat != null).map((s) => [s.lat, s.lng]), shopPos];
+      L.polyline(pts, { color, opacity: 0.6, weight: 3, dashArray: '6 8' }).addTo(markers.lines);
+    }
+  }
   updateMapVehicles();
 }
 
@@ -542,15 +564,13 @@ function updateMapVehicles() {
   if (!mapReady) return;
   for (const d of state.devices) {
     if (d.last_lat == null) continue;
-    const pos = { lat: d.last_lat, lng: d.last_lng };
+    const pos = [d.last_lat, d.last_lng];
     let m = markers.vehicles.get(d.id);
-    const title = `${vehicleName(d.vehicle_id)}（${d.name}）`;
     if (!m) {
-      m = new google.maps.Marker({ map, position: pos, title, label: { text: '🚐', fontSize: '20px' }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 0 } });
+      m = L.marker(pos, { icon: textIcon('🚐', 'vehicle'), zIndexOffset: 1000 }).addTo(map);
       markers.vehicles.set(d.id, m);
     }
-    m.setPosition(pos);
-    m.setTitle(title);
+    m.setLatLng(pos).bindTooltip(`${vehicleName(d.vehicle_id)}（${d.name}）`);
   }
 }
 
