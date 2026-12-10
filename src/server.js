@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import { WebSocketServer } from 'ws';
 
 import { q, migrate, getSetting, setSetting, pruneLocations } from './db.js';
-import { geocode, hasGoogle, googleUsage, haversineMeters } from './google.js';
+import { geocode, findPlace, parseStopLine, hasGoogle, googleUsage, haversineMeters } from './google.js';
 import { currentWeather, refreshWeather, startWeatherLoop } from './weather.js';
 import { loadTrip, listActiveTrips, recalcTrip, syncTripStops, setTripStopOrder } from './trips.js';
 
@@ -220,6 +220,49 @@ async function resolveCoords(b) {
   if (lat == null || lng == null) throw new Error('請輸入地址（需設定 Google 金鑰）或直接輸入緯度、經度');
   return { lat, lng, address };
 }
+// 批次匯入：每行一個停靠點。已有同名的會跳過；沒有座標的用店名（或地址）向 Google 查。
+app.post(
+  '/api/stops/import',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const lines = (Array.isArray(req.body.lines) ? req.body.lines : []).slice(0, 25);
+    const shop = await getSetting('shop');
+    const results = [];
+    for (const raw of lines) {
+      const row = parseStopLine(raw);
+      if (!row) continue;
+      try {
+        const dup = await q('SELECT id FROM stops WHERE NOT archived AND lower(name) = lower($1)', [row.name]);
+        if (dup.rows.length) {
+          results.push({ name: row.name, status: 'skipped', message: '已經有同名的停靠點' });
+          continue;
+        }
+        let { lat, lng, address } = row;
+        let note = null;
+        if (lat == null) {
+          if (address) {
+            const g = await geocode(address);
+            ({ lat, lng } = g);
+          } else {
+            const g = await findPlace(row.name, shop);
+            ({ lat, lng } = g);
+            address = g.formatted;
+            note = g.matchedName && g.matchedName !== row.name ? `Google 對到：${g.matchedName}` : null;
+          }
+        }
+        const km = haversineMeters(shop, { lat, lng }) / 1000;
+        if (km > 40) note = `${note ? `${note}；` : ''}離店舖 ${Math.round(km)} 公里，請確認位置`;
+        await q('INSERT INTO stops (name, address, lat, lng) VALUES ($1,$2,$3,$4)', [row.name, address, lat, lng]);
+        results.push({ name: row.name, status: 'added', message: note });
+      } catch (err) {
+        results.push({ name: row.name, status: 'failed', message: err.message });
+      }
+    }
+    changed();
+    res.json({ results });
+  }),
+);
+
 app.post(
   '/api/stops',
   requireAdmin,

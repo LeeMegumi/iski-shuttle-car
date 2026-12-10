@@ -143,3 +143,51 @@ export async function geocode(address) {
   const loc = json.results[0].geometry.location;
   return { lat: loc.lat, lng: loc.lng, formatted: json.results[0].formatted_address };
 }
+
+/**
+ * 用店名找地點（Places API Text Search），優先找 center 附近的結果。
+ * 需要在 Google Cloud 啟用「Places API (New)」。
+ */
+export async function findPlace(query, center) {
+  if (!SERVER_KEY) throw new Error('尚未設定 GOOGLE_MAPS_SERVER_KEY');
+  bumpCounter('geocode');
+  const body = { textQuery: query, languageCode: 'ja', regionCode: 'JP', pageSize: 1 };
+  if (center?.lat != null) {
+    body.locationBias = { circle: { center: { latitude: center.lat, longitude: center.lng }, radius: 30000 } };
+  }
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': SERVER_KEY,
+      'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location',
+    },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`Places API：${json.error?.status ?? res.status}`);
+  const place = json.places?.[0];
+  if (!place?.location) throw new Error('找不到這個地點');
+  return {
+    lat: place.location.latitude,
+    lng: place.location.longitude,
+    formatted: place.formattedAddress ?? null,
+    matchedName: place.displayName?.text ?? null,
+  };
+}
+
+/** 解析批次匯入的一行：「名稱」、「名稱,地址」或「名稱,緯度,經度」（逗號或 Tab 分隔）。 */
+export function parseStopLine(line) {
+  const parts = String(line).split(/\t|,|，/).map((x) => x.trim());
+  const name = parts.shift();
+  if (!name) return null;
+  const rest = parts.filter(Boolean);
+  if (rest.length >= 2) {
+    const lat = Number(rest[rest.length - 2]);
+    const lng = Number(rest[rest.length - 1]);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { name, lat, lng, address: rest.slice(0, -2).join(' ') || null };
+    }
+  }
+  return { name, lat: null, lng: null, address: rest.join(' ') || null };
+}

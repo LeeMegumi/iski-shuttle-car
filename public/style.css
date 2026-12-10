@@ -171,3 +171,10 @@ button:disabled { opacity: .5; cursor: progress; }
   50% { transform: scale(1.2); background-color: #6fa8ff; box-shadow: 0 0 0 5px rgba(178, 212, 252, 0); }
   100% { transform: scale(.8); background-color: #b3d4fc; box-shadow: 0 0 0 0 rgba(178, 212, 252, .7); }
 }
+
+/* ---------- 批次匯入 ---------- */
+.import-box { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.import-box textarea { width: 100%; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; resize: vertical; }
+.import-box textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#import-result { margin-top: 8px; font-size: 13px; max-height: 260px; overflow-y: auto; }
+#import-result .row { padding: 4px 0; font-size: 13px; }
