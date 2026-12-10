@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>接駁車場控</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -104,7 +105,7 @@
           <form id="stop-form" class="grid-form">
             <input type="hidden" name="id">
             <label>名稱 <input name="name" required placeholder="例：〇〇ホテル"></label>
-            <label class="wide">地址 <input name="address" placeholder="有設定 Google 金鑰時會自動查座標"></label>
+            <label class="wide">地址 <input name="address" placeholder="貼上日文地址會自動查座標"></label>
             <label>緯度 <input name="lat" type="number" step="any"></label>
             <label>經度 <input name="lng" type="number" step="any"></label>
             <label class="wide">備註 <input name="notes" placeholder="例：在正門迴轉道等候"></label>
@@ -112,7 +113,7 @@
           </form>
           <details class="import-box">
             <summary><h2>批次匯入</h2></summary>
-            <p class="hint">每行一個停靠點。只寫名稱時，系統會用店名向 Google 查位置；也可以寫「名稱,地址」或「名稱,緯度,經度」。已經有同名的會自動跳過。</p>
+            <p class="hint">每行一個停靠點。只寫名稱時，系統會用店名查位置（開放地圖的店名資料較少，查不到時請補地址或座標）；也可以寫「名稱,地址」或「名稱,緯度,經度」。已經有同名的會自動跳過。</p>
             <textarea id="import-text" rows="8" placeholder="湯沢グランドホテル&#10;NASPA New Otani&#10;〇〇ロッジ,36.9301,138.8052"></textarea>
             <button id="import-btn" class="primary">開始匯入</button>
             <div id="import-result"></div>
@@ -135,11 +136,12 @@
 
     <section class="map-wrap">
       <div id="map"></div>
-      <p class="attribution">路線：Google Maps ／ Weather data © OpenWeather ／ 警報出典：気象庁ホームページ</p>
+      <p class="attribution">路線 © openrouteservice.org by HeiGIT・© OpenStreetMap contributors ／ Weather data © OpenWeather ／ 警報出典：気象庁ホームページ</p>
     </section>
   </main>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

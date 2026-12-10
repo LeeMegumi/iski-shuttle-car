@@ -10,3 +10,9 @@
 | 載入中五點脈動 | Loaders/thin-lionfish-5 | adamgiebl |
 
 介面規則的寫法參考 [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) 的 DESIGN.md 結構，內容為本專案自行設計。
+
+## 地圖與路線
+
+- 地圖元件：[Leaflet](https://leafletjs.com)（BSD-2-Clause）
+- 地圖底圖與地址搜尋：[国土地理院](https://maps.gsi.go.jp/development/ichiran.html)（地理院タイル）
+- 車程與店名查詢：© [openrouteservice.org](https://openrouteservice.org) by HeiGIT ／ Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors

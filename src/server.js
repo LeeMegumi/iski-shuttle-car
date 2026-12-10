@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import { WebSocketServer } from 'ws';
 
 import { q, migrate, getSetting, setSetting, pruneLocations } from './db.js';
-import { geocode, findPlace, parseStopLine, hasGoogle, googleUsage, haversineMeters } from './google.js';
+import { geocode, findPlace, parseStopLine, routingProvider, googleUsage, haversineMeters } from './google.js';
 import { currentWeather, refreshWeather, startWeatherLoop } from './weather.js';
 import { loadTrip, listActiveTrips, recalcTrip, syncTripStops, setTripStopOrder } from './trips.js';
 
@@ -15,7 +15,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || ADMIN_PASSWORD || 'dev-secret';
-const MAPS_BROWSER_KEY = process.env.GOOGLE_MAPS_BROWSER_KEY || '';
 const LIVE_RECALC_MS = Number(process.env.LIVE_RECALC_MINUTES || 2) * 60 * 1000;
 const ARRIVE_RADIUS_M = Number(process.env.ARRIVE_RADIUS_METERS || 100);
 const SHOP_RADIUS_M = Number(process.env.SHOP_RADIUS_METERS || 150);
@@ -113,8 +112,7 @@ app.get(
       bookings: bookings.rows,
       trips,
       weather,
-      google: { serverKey: hasGoogle(), usage: googleUsage() },
-      mapsBrowserKey: MAPS_BROWSER_KEY,
+      routing: { provider: routingProvider(), usage: googleUsage() },
       serverTime: new Date().toISOString(),
     });
   }),
@@ -213,14 +211,14 @@ async function resolveCoords(b) {
   let lng = num(b.lng);
   let address = str(b.address);
   if ((lat == null || lng == null) && address) {
-    const g = await geocode(address);
+    const g = await geocode(address, await getSetting('shop'));
     lat = g.lat;
     lng = g.lng;
   }
-  if (lat == null || lng == null) throw new Error('請輸入地址（需設定 Google 金鑰）或直接輸入緯度、經度');
+  if (lat == null || lng == null) throw new Error('請輸入日文地址，或直接輸入緯度、經度');
   return { lat, lng, address };
 }
-// 批次匯入：每行一個停靠點。已有同名的會跳過；沒有座標的用店名（或地址）向 Google 查。
+// 批次匯入：每行一個停靠點。已有同名的會跳過；沒有座標的用店名（或地址）查詢。
 app.post(
   '/api/stops/import',
   requireAdmin,
@@ -241,13 +239,13 @@ app.post(
         let note = null;
         if (lat == null) {
           if (address) {
-            const g = await geocode(address);
+            const g = await geocode(address, shop);
             ({ lat, lng } = g);
           } else {
             const g = await findPlace(row.name, shop);
             ({ lat, lng } = g);
             address = g.formatted;
-            note = g.matchedName && g.matchedName !== row.name ? `Google 對到：${g.matchedName}` : null;
+            note = g.matchedName && g.matchedName !== row.name ? `對到：${g.matchedName}，請確認` : null;
           }
         }
         const km = haversineMeters(shop, { lat, lng }) / 1000;
@@ -653,6 +651,7 @@ app.post(
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 // ---------- 網頁 ----------
+app.use('/vendor/leaflet', express.static(path.join(__dirname, '..', 'node_modules', 'leaflet', 'dist')));
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
 // ---------- 啟動 ----------
@@ -662,13 +661,18 @@ async function main() {
     process.exit(1);
   }
   await migrate();
-  // 第一次啟動且有 Google 金鑰時，用地址校正店舖座標
+  // 第一次啟動時用地址校正店舖座標
   const shop = await getSetting('shop');
-  if (!shop.geocoded && hasGoogle()) {
+  if (!shop.geocoded) {
     try {
-      const g = await geocode(shop.address);
-      await setSetting('shop', { ...shop, lat: g.lat, lng: g.lng, geocoded: true });
-      console.log(`店舖座標已校正：${g.lat}, ${g.lng}`);
+      const g = await geocode(shop.address, shop);
+      // 查到的位置離預設值太遠就不採用，避免查錯地址把店舖搬走
+      if (haversineMeters(shop, g) <= 3000) {
+        await setSetting('shop', { ...shop, lat: g.lat, lng: g.lng, geocoded: true });
+        console.log(`店舖座標已校正：${g.lat}, ${g.lng}`);
+      } else {
+        console.warn('店舖地址查到的位置離預設值超過 3 公里，未採用。請到「設定」確認店舖座標。');
+      }
     } catch (e) {
       console.warn('店舖地址校正失敗：', e.message);
     }
